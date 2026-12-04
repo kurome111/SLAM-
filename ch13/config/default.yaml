@@ -1,0 +1,106 @@
+%YAML:1.0
+# EuRoC V1_03. The loader detects EuRoC from cam0/cam1 sensor.yaml.
+dataset_dir: ./V1_03_difficult/mav0
+random_seed: 0
+
+# Start with a short run while validating the pipeline. Use -1 for all frames.
+max_frames: -1
+
+# Runtime modules
+enable_viewer: 1
+enable_relocalization: 1
+enable_loop_closing: 1
+output_dir: ./output3 #这是输出目录，存放运行结果，包括轨迹、地图和稠密重建结果等。
+
+# Offline stereo mapping. It runs after SLAM and uses optimized poses.
+enable_dense_mapping: 1
+dense.mode: tsdf
+dense.output_path: ./output3/dense_mesh.ply #这是稠密重建结果的输出路径，存放生成的稠密网格模型文件。
+dense.pixel_stride: 2
+dense.keyframe_stride: 2
+dense.min_disparity: 0
+dense.num_disparities: 96
+dense.block_size: 5
+dense.p1: 0
+dense.p2: 0
+dense.uniqueness_ratio: 12
+dense.speckle_window_size: 50
+dense.speckle_range: 2
+dense.lr_consistency: 1.0
+dense.min_depth: 0.3
+dense.max_depth: 12.0
+dense.voxel_size: 0.04
+dense.max_points: 1500000
+dense.min_observations: 2
+dense.tsdf_truncation: 0.12
+dense.tsdf_max_weight: 20.0
+dense.tsdf_min_weight: 2.0
+dense.tsdf_surface_threshold: 0.8
+dense.tsdf_max_triangles: 1500000
+dense.mesh_min_component_triangles: 100
+
+# ORB loop closing
+loop.vocabulary_path: ../3rdparty/DBoW3/DBow3-master/orbvoc.dbow3
+loop.num_features: 1000
+loop.min_keyframe_gap: 30
+loop.max_candidates: 5
+loop.min_bow_score: 0.04
+loop.match_ratio: 0.75
+loop.min_inliers: 40
+loop.min_inlier_ratio: 0.45
+loop.pnp_reprojection_error: 2.5
+loop.pnp_max_rmse: 2.0
+loop.pnp_min_grid_cells: 6
+loop.consistency_required: 2
+loop.consistency_window: 5
+loop.max_motion_translation_error: 1.5
+loop.max_motion_rotation_error: 0.5
+loop.cooldown: 20
+loop.max_depth: 30.0
+
+local_map.max_keyframes: 10
+local_map.min_inliers: 20
+local_map.min_inlier_ratio: 0.30
+
+backend.run_global_ba: 1
+backend.global_ba_max_keyframes: 400
+backend.pose_graph_huber_delta: 3.0
+
+# camera intrinsics
+# camera.fx: 517.3
+# camera.fy: 516.5
+# camera.cx: 325.1
+# camera.cy: 249.7
+
+# num_features是前端提取的特征点数量，默认值为150。这个参数决定了每一帧图像中要提取的特征点的数量。
+# 较高的值可能会增加计算量，但也可能提高匹配的鲁棒性和精度。
+# 较低的值则可能减少计算量，但可能导致匹配不够稳定。根据具体应用场景和性能需求，可以调整这个参数。
+num_features: 150 
+
+# num_features_init是初始化阶段提取的特征点数量，默认值为50。
+# 这个参数决定了在视觉里程计初始化阶段要提取的特征点的数量。
+# 初始化阶段通常需要较少的特征点，因为主要目的是快速建立初始的地图和位姿估计。
+# 较高的值可能会增加初始化的计算量，
+# 但可能提高初始化的精度。根据具体应用场景和性能需求，可以调整这个参数。
+num_features_init: 40
+
+# num_features_tracking是跟踪阶段提取的特征点数量，默认值为50。
+# 这个参数决定了在视觉里程计跟踪阶段要提取的特征点的数量。跟踪阶段通常需要较少的特征点，因为主要目的是
+# 维持对当前帧的跟踪和位姿估计。较高的值可能会增加跟踪的计算量，但可能提高跟踪的鲁棒性和精度。
+# 较低的值则可能减少计算量，但可能导致跟踪不够稳定。根据具体应用场景和性能需求，可以调整这个参数。
+num_features_tracking: 50
+num_features_tracking_bad: 20
+num_features_needed_for_keyframe: 80
+
+# LK tracking, grid feature distribution and keyframe policy
+frontend.grid_rows: 3
+frontend.grid_cols: 4
+frontend.lk_max_error: 30.0
+frontend.lk_max_fb_error: 1.0
+frontend.stereo_max_y_error: 1.5
+frontend.stereo_min_disparity: 0.5
+frontend.stereo_max_depth: 30.0
+frontend.keyframe_min_interval: 6
+frontend.keyframe_min_translation: 0.20
+frontend.keyframe_min_rotation: 0.15
+map.landmark_culling_age: 6

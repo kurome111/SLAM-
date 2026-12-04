@@ -1,0 +1,152 @@
+Panels:
+  - Class: rviz_common/Displays
+    Name: Displays
+  - Class: nav2_rviz_plugins/Navigation 2
+    Name: Navigation 2
+  - Class: rviz_common/Views
+    Name: Views
+Visualization Manager:
+  Class: ""
+  Displays:
+    - Class: rviz_default_plugins/Grid
+      Name: Grid
+      Enabled: true
+      Cell Size: 1
+      Plane: XY
+    - Class: rviz_default_plugins/Map
+      Name: Map
+      Enabled: true
+      Alpha: 1
+      Color Scheme: map
+      Draw Behind: true
+      Topic:
+        Value: /map
+        Depth: 1
+        Reliability Policy: Reliable
+        Durability Policy: Transient Local
+    - Class: rviz_default_plugins/RobotModel
+      Name: Robot
+      Enabled: true
+      Description Source: Topic
+      Description Topic:
+        Value: /robot_description
+        Reliability Policy: Reliable
+        Durability Policy: Transient Local
+    - Class: rviz_default_plugins/Axes
+      Name: Robot Axes (red X forward)
+      Enabled: true
+      Reference Frame: base_link
+      Length: 0.35
+      Radius: 0.012
+    - Class: rviz_default_plugins/Path
+      Name: Optimized SLAM Path
+      Enabled: true
+      Buffer Length: 1
+      Color: 25; 85; 255
+      Line Style: Billboards
+      Line Width: 0.025
+      Offset: {X: 0, Y: 0, Z: 0.03}
+      Topic:
+        Value: /visual_slam/path
+    - Class: rviz_default_plugins/Path
+      Name: Global Navigation Plan
+      Enabled: true
+      Buffer Length: 1
+      Color: 0; 180; 0
+      Line Style: Billboards
+      Line Width: 0.045
+      Offset: {X: 0, Y: 0, Z: 0.05}
+      Topic:
+        Value: /plan
+        Reliability Policy: Reliable
+        Durability Policy: Volatile
+    - Class: rviz_default_plugins/Path
+      Name: Local Navigation Plan
+      Enabled: true
+      Buffer Length: 1
+      Color: 255; 140; 0
+      Line Style: Billboards
+      Line Width: 0.06
+      Offset: {X: 0, Y: 0, Z: 0.06}
+      Topic:
+        Value: /local_plan
+        Reliability Policy: Reliable
+        Durability Policy: Volatile
+    - Class: rviz_default_plugins/Polygon
+      Name: Robot Footprint
+      Enabled: true
+      Alpha: 1
+      Color: 255; 220; 0
+      Topic:
+        Value: /local_costmap/published_footprint
+        Reliability Policy: Reliable
+        Durability Policy: Volatile
+    - Class: rviz_default_plugins/Map
+      Name: Global Costmap
+      Enabled: true
+      Alpha: 0.35
+      Color Scheme: costmap
+      Draw Behind: false
+      Topic:
+        Value: /global_costmap/costmap
+        Depth: 1
+        Reliability Policy: Reliable
+        Durability Policy: Transient Local
+    - Class: rviz_default_plugins/Map
+      Name: Local Costmap
+      Enabled: true
+      Alpha: 0.55
+      Color Scheme: costmap
+      Draw Behind: false
+      Topic:
+        Value: /local_costmap/costmap
+        Depth: 1
+        Reliability Policy: Reliable
+        Durability Policy: Transient Local
+    - Class: rviz_default_plugins/PointCloud2
+      Name: Live Stereo Obstacles (optional)
+      Enabled: false
+      Decay Time: 0
+      Color Transformer: AxisColor
+      Axis: Z
+      Style: Points
+      Size (Pixels): 3
+      Topic:
+        Value: /stereo/depth/points
+        Reliability Policy: Best Effort
+        Durability Policy: Volatile
+  Enabled: true
+  Global Options:
+    Fixed Frame: map
+    Background Color: 48; 48; 48
+    Frame Rate: 30
+  Name: root
+  Tools:
+    - Class: rviz_default_plugins/MoveCamera
+    - Class: rviz_default_plugins/Select
+    - Class: rviz_default_plugins/FocusCamera
+    - Class: rviz_default_plugins/Measure
+    - Class: rviz_default_plugins/SetInitialPose
+      Topic:
+        Value: /initialpose
+    - Class: nav2_rviz_plugins/GoalTool
+  Views:
+    Current:
+      Class: rviz_default_plugins/TopDownOrtho
+      Angle: -1.5708
+      Scale: 65
+      Target Frame: <Fixed Frame>
+      X: 0
+      Y: 0
+Window Geometry:
+  Height: 780
+  Width: 1280
+  X: 80
+  Y: 70
+  Hide Left Dock: false
+  Displays:
+    collapsed: false
+  Navigation 2:
+    collapsed: false
+  Views:
+    collapsed: true

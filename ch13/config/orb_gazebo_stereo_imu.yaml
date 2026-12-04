@@ -1,0 +1,52 @@
+%YAML:1.0
+# Gazebo stereo_lab publishes synchronized, rectified 320 x 240 RGB images.
+# Use the legacy settings reader to enable visual initialization at rest
+# with IMU.fastInit. Inertial BA still requires motion and enough keyframes.
+Camera.type: "PinHole"
+Camera.fx: 277.12812423706055
+Camera.fy: 277.12812423706055
+Camera.cx: 160.0
+Camera.cy: 120.0
+Camera.k1: 0.0
+Camera.k2: 0.0
+Camera.p1: 0.0
+Camera.p2: 0.0
+Camera.width: 320
+Camera.height: 240
+Camera.fps: 20
+Camera.RGB: 1
+Camera.bf: 27.712812423706055
+ThDepth: 60.0
+
+# T_body_camera is the same fixed extrinsic used by the VINS configuration.
+Tbc: !!opencv-matrix
+   rows: 4
+   cols: 4
+   dt: f
+   data: [0., 0., 1., 0.19,
+          -1., 0., 0., 0.05,
+          0., -1., 0., 0.10,
+          0., 0., 0., 1.]
+IMU.Frequency: 200
+IMU.NoiseAcc: 0.08
+IMU.NoiseGyro: 0.004
+IMU.AccWalk: 0.0001
+IMU.GyroWalk: 0.00001
+IMU.fastInit: 1
+
+ORBextractor.nFeatures: 1200
+ORBextractor.scaleFactor: 1.2
+ORBextractor.nLevels: 8
+ORBextractor.iniThFAST: 15
+ORBextractor.minThFAST: 5
+
+Viewer.KeyFrameSize: 0.05
+Viewer.KeyFrameLineWidth: 1.0
+Viewer.GraphLineWidth: 0.9
+Viewer.PointSize: 2.0
+Viewer.CameraSize: 0.08
+Viewer.CameraLineWidth: 3.0
+Viewer.ViewpointX: 0.0
+Viewer.ViewpointY: -0.7
+Viewer.ViewpointZ: -1.8
+Viewer.ViewpointF: 500.0

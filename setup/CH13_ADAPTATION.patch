@@ -1,0 +1,397 @@
+--- a/Examples/Stereo/stereo_euroc.cc
++++ b/Examples/Stereo/stereo_euroc.cc
+@@ -1,3 +1,4 @@
++#include <cstdlib>
+ /**
+ * This file is part of ORB-SLAM3
+ *
+@@ -88,7 +89,7 @@
+     cout.precision(17);
+ 
+     // Create SLAM system. It initializes all system threads and gets ready to process frames.
+-    ORB_SLAM3::System SLAM(argv[1],argv[2],ORB_SLAM3::System::STEREO, true);
++    ORB_SLAM3::System SLAM(argv[1],argv[2],ORB_SLAM3::System::STEREO, std::getenv("CH13_ORB_VIEWER") != nullptr);
+ 
+     cv::Mat imLeft, imRight;
+     for (seq = 0; seq<num_seq; seq++)
+--- a/Examples/Stereo-Inertial/stereo_inertial_euroc.cc
++++ b/Examples/Stereo-Inertial/stereo_inertial_euroc.cc
+@@ -1,3 +1,4 @@
++#include <cstdlib>
+ /**
+ * This file is part of ORB-SLAM3
+ *
+@@ -129,7 +130,7 @@
+     cout.precision(17);
+ 
+     // Create SLAM system. It initializes all system threads and gets ready to process frames.
+-    ORB_SLAM3::System SLAM(argv[1],argv[2],ORB_SLAM3::System::IMU_STEREO, false);
++    ORB_SLAM3::System SLAM(argv[1],argv[2],ORB_SLAM3::System::IMU_STEREO, std::getenv("CH13_ORB_VIEWER") != nullptr);
+ 
+     cv::Mat imLeft, imRight;
+     for (seq = 0; seq<num_seq; seq++)
+--- /dev/null
++++ b/include/Ch13PoseDiagnostics.h
+@@ -0,0 +1,130 @@
++#pragma once
++
++// Optional EuRoC diagnostics. The times inside a sequence and the recorder's
++// monotonic clock serve different purposes and are kept in separate columns.
++#include <atomic>
++#include <chrono>
++#include <cmath>
++#include <cstdio>
++#include <cstdlib>
++#include <mutex>
++#include <string>
++
++#include <sophus/se3.hpp>
++
++namespace ch13_orb {
++
++inline double Now() {
++    return std::chrono::duration<double>(
++        std::chrono::steady_clock::now().time_since_epoch()).count();
++}
++
++struct Outputs {
++    explicit Outputs(const char* directory) : origin(Now()) {
++        const std::string base(directory);
++        tracking = Open(base + "/orb_tracking.csv",
++            "stamp_s,elapsed_s,frame_id,state,pose_valid,features,map_inliers,imu_samples,ref_kf_id,"
++            "x,y,z,qx,qy,qz,qw\n");
++        updates = Open(base + "/orb_keyframe_updates.csv",
++            "kf_stamp_s,elapsed_s,kf_id,phase,phase_id,phase_start_s,trigger_kf_id,trigger_stamp_s,"
++            "before_x,before_y,before_z,before_qx,before_qy,before_qz,before_qw,"
++            "after_x,after_y,after_z,after_qx,after_qy,after_qz,after_qw\n");
++    }
++
++    static std::FILE* Open(const std::string& path, const char* header) {
++        auto* file = std::fopen(path.c_str(), "w");
++        if (file) {
++            std::setvbuf(file, nullptr, _IOLBF, 0);
++            std::fputs(header, file);
++        } else {
++            std::fprintf(stderr, "Cannot open ch13 ORB diagnostics: %s\n", path.c_str());
++        }
++        return file;
++    }
++
++    double origin;
++    std::FILE* tracking;
++    std::FILE* updates;
++    std::mutex mutex;
++    std::atomic<unsigned long> next_phase{0};
++};
++
++inline Outputs* Output() {
++    // Worker threads may outlive System::Shutdown. Keep the sinks alive until
++    // process exit and flush each line so a teardown failure preserves records.
++    static Outputs* output = []() -> Outputs* {
++        const auto* directory = std::getenv("CH13_ORB_DIAGNOSTICS");
++        return directory && *directory ? new Outputs(directory) : nullptr;
++    }();
++    return output;
++}
++
++struct Phase {
++    const char* name;
++    unsigned long id;
++    unsigned long trigger_id;
++    double trigger_stamp;
++    double start;
++};
++
++inline const Phase*& CurrentPhase() {
++    static thread_local const Phase* phase = nullptr;
++    return phase;
++}
++
++class Scope {
++public:
++    Scope(const char* name, unsigned long trigger_id, double trigger_stamp = 0)
++        : previous_(CurrentPhase()) {
++        if (auto* output = Output()) {
++            phase_ = {name, ++output->next_phase, trigger_id, trigger_stamp, Now()};
++            CurrentPhase() = &phase_;
++        }
++    }
++
++    ~Scope() { CurrentPhase() = previous_; }
++    Scope(const Scope&) = delete;
++    Scope& operator=(const Scope&) = delete;
++
++private:
++    const Phase* previous_;
++    Phase phase_{};
++};
++
++inline void WritePose(std::FILE* file, const Sophus::SE3f& world_from_sensor) {
++    const auto& p = world_from_sensor.translation();
++    const auto& q = world_from_sensor.unit_quaternion();
++    std::fprintf(file, ",%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g",
++                 p.x(), p.y(), p.z(), q.x(), q.y(), q.z(), q.w());
++}
++
++inline void Track(double stamp, unsigned long id, int state, bool valid, int features,
++                  int inliers, std::size_t imu_samples, long reference,
++                  const Sophus::SE3f& world_from_sensor) {
++    auto* output = Output();
++    if (!output || !output->tracking) return;
++    std::lock_guard<std::mutex> lock(output->mutex);
++    std::fprintf(output->tracking, "%.9f,%.9f,%lu,%d,%d,%d,%d,%zu,%ld",
++                 stamp, Now() - output->origin, id, state, int(valid),
++                 features, inliers, imu_samples, reference);
++    if (valid) WritePose(output->tracking, world_from_sensor);
++    else std::fputs(",,,,,,,", output->tracking);
++    std::fputc('\n', output->tracking);
++}
++
++inline void Update(const Phase& phase, double stamp, unsigned long id, double time,
++                   const Sophus::SE3f& before, const Sophus::SE3f& after) {
++    auto* output = Output();
++    if (!output || !output->updates) return;
++    if ((after.translation() - before.translation()).squaredNorm() < 1e-12f &&
++        (before.so3().inverse() * after.so3()).log().squaredNorm() < 1e-12f) return;
++    std::lock_guard<std::mutex> lock(output->mutex);
++    std::fprintf(output->updates, "%.9f,%.9f,%lu,%s,%lu,%.9f,%lu,%.9f",
++                 stamp, time - output->origin, id, phase.name, phase.id,
++                 phase.start - output->origin, phase.trigger_id, phase.trigger_stamp);
++    WritePose(output->updates, before);
++    WritePose(output->updates, after);
++    std::fputc('\n', output->updates);
++}
++
++}  // namespace ch13_orb
+--- a/src/KeyFrame.cc
++++ b/src/KeyFrame.cc
+@@ -16,6 +16,7 @@
+ * If not, see <http://www.gnu.org/licenses/>.
+ */
+ 
++#include "Ch13PoseDiagnostics.h"
+ #include "KeyFrame.h"
+ #include "Converter.h"
+ #include "ImuTypes.h"
+@@ -110,6 +111,12 @@
+ {
+     unique_lock<mutex> lock(mMutexPose);
+ 
++    const auto* phase = ch13_orb::CurrentPhase();
++    Sophus::SE3f before;
++    if (phase) {
++        before = mImuCalib.mbIsSet ? mTwc * mImuCalib.mTcb : mTwc;
++    }
++
+     mTcw = Tcw;
+     mRcw = mTcw.rotationMatrix();
+     mTwc = mTcw.inverse();
+@@ -118,6 +125,12 @@
+     if (mImuCalib.mbIsSet) // TODO Use a flag instead of the OpenCV matrix
+     {
+         mOwb = mRwc * mImuCalib.mTcb.translation() + mTwc.translation();
++    }
++    if (phase) {
++        const auto after = mImuCalib.mbIsSet ? mTwc * mImuCalib.mTcb : mTwc;
++        const double changed_at = ch13_orb::Now();
++        lock.unlock();
++        ch13_orb::Update(*phase, mTimeStamp, mnId, changed_at, before, after);
+     }
+ }
+ 
+--- a/src/LocalMapping.cc
++++ b/src/LocalMapping.cc
+@@ -17,6 +17,7 @@
+ */
+ 
+ 
++#include "Ch13PoseDiagnostics.h"
+ #include "LocalMapping.h"
+ #include "LoopClosing.h"
+ #include "ORBmatcher.h"
+@@ -146,11 +147,15 @@
+                         }
+ 
+                         bool bLarge = ((mpTracker->GetMatchesInliers()>75)&&mbMonocular)||((mpTracker->GetMatchesInliers()>100)&&!mbMonocular);
++                        ch13_orb::Scope diagnostic("local_inertial_ba", mpCurrentKeyFrame->mnId,
++                                                     mpCurrentKeyFrame->mTimeStamp);
+                         Optimizer::LocalInertialBA(mpCurrentKeyFrame, &mbAbortBA, mpCurrentKeyFrame->GetMap(),num_FixedKF_BA,num_OptKF_BA,num_MPs_BA,num_edges_BA, bLarge, !mpCurrentKeyFrame->GetMap()->GetIniertialBA2());
+                         b_doneLBA = true;
+                     }
+                     else
+                     {
++                        ch13_orb::Scope diagnostic("local_visual_ba", mpCurrentKeyFrame->mnId,
++                                                     mpCurrentKeyFrame->mTimeStamp);
+                         Optimizer::LocalBundleAdjustment(mpCurrentKeyFrame,&mbAbortBA, mpCurrentKeyFrame->GetMap(),num_FixedKF_BA,num_OptKF_BA,num_MPs_BA,num_edges_BA);
+                         b_doneLBA = true;
+                     }
+@@ -1172,6 +1177,8 @@
+ 
+ void LocalMapping::InitializeIMU(float priorG, float priorA, bool bFIBA)
+ {
++    ch13_orb::Scope diagnostic("imu_initialization", mpCurrentKeyFrame->mnId,
++                               mpCurrentKeyFrame->mTimeStamp);
+     if (mbResetRequested)
+         return;
+ 
+@@ -1428,6 +1435,8 @@
+ 
+ void LocalMapping::ScaleRefinement()
+ {
++    ch13_orb::Scope diagnostic("scale_refinement", mpCurrentKeyFrame->mnId,
++                               mpCurrentKeyFrame->mTimeStamp);
+     // Minimum number of keyframes to compute a solution
+     // Minimum time (seconds) between first and last keyframe to compute a solution. Make the difference between monocular and stereo
+     // unique_lock<mutex> lock0(mMutexImuInit);
+--- a/src/LoopClosing.cc
++++ b/src/LoopClosing.cc
+@@ -17,6 +17,7 @@
+ */
+ 
+ 
++#include "Ch13PoseDiagnostics.h"
+ #include "LoopClosing.h"
+ 
+ #include "Sim3Solver.h"
+@@ -968,6 +969,8 @@
+ 
+ void LoopClosing::CorrectLoop()
+ {
++    ch13_orb::Scope diagnostic("loop_correction", mpCurrentKF->mnId,
++                               mpCurrentKF->mTimeStamp);
+     //cout << "Loop detected!" << endl;
+ 
+     // Send a stop signal to Local Mapping
+@@ -1214,6 +1217,8 @@
+ 
+ void LoopClosing::MergeLocal()
+ {
++    ch13_orb::Scope diagnostic("map_merge", mpCurrentKF->mnId,
++                               mpCurrentKF->mTimeStamp);
+     int numTemporalKFs = 25; //Temporal KFs in the local window if the map is inertial.
+ 
+     //Relationship to rebuild the essential graph, it is used two times, first in the local window and later in the rest of the map
+@@ -1782,6 +1787,8 @@
+ 
+ void LoopClosing::MergeLocal2()
+ {
++    ch13_orb::Scope diagnostic("inertial_map_merge", mpCurrentKF->mnId,
++                               mpCurrentKF->mTimeStamp);
+     //cout << "Merge detected!!!!" << endl;
+ 
+     int numTemporalKFs = 11; //TODO (set by parameter): Temporal KFs in the local window if the map is inertial.
+@@ -2267,6 +2274,7 @@
+ 
+ void LoopClosing::RunGlobalBundleAdjustment(Map* pActiveMap, unsigned long nLoopKF)
+ {  
++    ch13_orb::Scope diagnostic("global_ba", nLoopKF);
+     Verbose::PrintMess("Starting Global Bundle Adjustment", Verbose::VERBOSITY_NORMAL);
+ 
+ #ifdef REGISTER_TIMES
+--- a/src/System.cc
++++ b/src/System.cc
+@@ -18,6 +18,7 @@
+ 
+ 
+ 
++#include "Ch13PoseDiagnostics.h"
+ #include "System.h"
+ #include "Converter.h"
+ #include <thread>
+@@ -315,6 +316,24 @@
+     // std::cout << "start GrabImageStereo" << std::endl;
+     Sophus::SE3f Tcw = mpTracker->GrabImageStereo(imLeftToFeed,imRightToFeed,timestamp,filename);
+ 
++    if (ch13_orb::Output()) {
++        auto& frame = mpTracker->mCurrentFrame;
++        const int state = mpTracker->mState;
++        const bool valid = frame.isSet() &&
++            (state == Tracking::OK || state == Tracking::RECENTLY_LOST);
++        int inliers = 0;
++        for (size_t i = 0; valid && i < frame.mvpMapPoints.size() && i < frame.mvbOutlier.size(); ++i) {
++            if (frame.mvpMapPoints[i] && !frame.mvbOutlier[i]) ++inliers;
++        }
++        const long reference = valid && frame.mpReferenceKF
++            ? static_cast<long>(frame.mpReferenceKF->mnId) : -1;
++        const Sophus::SE3f pose = valid
++            ? (mSensor == IMU_STEREO ? frame.GetImuPose() : Tcw.inverse())
++            : Sophus::SE3f();
++        ch13_orb::Track(timestamp, frame.mnId, state, valid, frame.N, inliers,
++                        vImuMeas.size(), reference, pose);
++    }
++
+     // std::cout << "out grabber" << std::endl;
+ 
+     unique_lock<mutex> lock2(mMutexState);
+@@ -523,12 +542,14 @@
+ 
+     mpLocalMapper->RequestFinish();
+     mpLoopCloser->RequestFinish();
+-    /*if(mpViewer)
++    if (mpViewer)
+     {
+         mpViewer->RequestFinish();
+-        while(!mpViewer->isFinished())
+-            usleep(5000);
+-    }*/
++        mpViewer->Release();
++        // The viewer menu can call Shutdown from its own thread.
++        if (mptViewer->get_id() != std::this_thread::get_id() && mptViewer->joinable())
++            mptViewer->join();
++    }
+ 
+     // Wait until all thread have effectively stopped
+     /*while(!mpLocalMapper->isFinished() || !mpLoopCloser->isFinished() || mpLoopCloser->isRunningGBA())
+@@ -671,7 +692,7 @@
+ 
+     vector<Map*> vpMaps = mpAtlas->GetAllMaps();
+     int numMaxKFs = 0;
+-    Map* pBiggerMap;
++    Map* pBiggerMap = nullptr;
+     std::cout << "There are " << std::to_string(vpMaps.size()) << " maps in the atlas" << std::endl;
+     for(Map* pMap :vpMaps)
+     {
+@@ -683,6 +704,10 @@
+         }
+     }
+ 
++    if (!pBiggerMap) {
++        cerr << "No keyframes available for trajectory export." << endl;
++        return;
++    }
+     vector<KeyFrame*> vpKFs = pBiggerMap->GetAllKeyFrames();
+     sort(vpKFs.begin(),vpKFs.end(),KeyFrame::lId);
+ 
+@@ -1059,7 +1084,7 @@
+     cout << endl << "Saving keyframe trajectory to " << filename << " ..." << endl;
+ 
+     vector<Map*> vpMaps = mpAtlas->GetAllMaps();
+-    Map* pBiggerMap;
++    Map* pBiggerMap = nullptr;
+     int numMaxKFs = 0;
+     for(Map* pMap :vpMaps)
+     {
+@@ -1076,6 +1101,10 @@
+         return;
+     }
+ 
++    if (!pBiggerMap) {
++        cerr << "No keyframes available for trajectory export." << endl;
++        return;
++    }
+     vector<KeyFrame*> vpKFs = pBiggerMap->GetAllKeyFrames();
+     sort(vpKFs.begin(),vpKFs.end(),KeyFrame::lId);
+ 
+--- a/src/Viewer.cc
++++ b/src/Viewer.cc
+@@ -380,6 +380,10 @@
+             break;
+     }
+ 
++    // Dispose of both windows on the thread that owns their UI contexts.
++    cv::destroyWindow("ORB-SLAM3: Current Frame");
++    cv::waitKey(1);
++    pangolin::DestroyWindow("ORB-SLAM3: Map Viewer");
+     SetFinish();
+ }
+ 

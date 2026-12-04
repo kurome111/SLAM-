@@ -1,0 +1,2 @@
+# legacy：原版。edge_consistency：边缘候选＋跨视角深度复核。
+mapping_depth_mode: legacy
